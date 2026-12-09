@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitoring POS AHASS — Unit Entry &amp; Sales Ability</title>
+<meta name="description" content="Dashboard monitoring Unit Entry dan Sales Ability POS AHASS per bulan">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c8102e'/%3E%3Ctext x='16' y='21' font-family='Arial' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EAH%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body class="viz-root">
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">AH</div>
+    <div>
+      <h1 id="appTitle">Monitoring POS AHASS</h1>
+      <p class="sub" id="syncInfo">Memuat data…</p>
+    </div>
+  </div>
+  <div class="actions">
+    <a class="btn primary" id="sheetBtn" target="_blank" rel="noopener" title="Buka spreadsheet untuk menambah / mengganti data">✎ Update Data</a>
+    <button class="btn" id="refreshBtn" title="Muat ulang data terbaru">↻ <span class="hide-sm">Muat ulang</span></button>
+    <button class="btn" id="printBtn" title="Cetak atau simpan sebagai PDF">⎙ <span class="hide-sm">PDF</span></button>
+    <button class="btn" id="themeBtn" title="Ganti tema terang/gelap">🌓</button>
+  </div>
+</header>
+
+<div class="banner" id="banner" hidden></div>
+
+<nav class="filters" aria-label="Filter data">
+  <label class="field"><span>Bulan</span><select id="fMonth"></select></label>
+  <label class="field"><span>Kelas POS</span><select id="fKelas"></select></label>
+  <label class="field"><span>Nama Dealer</span><select id="fDealer"></select></label>
+  <label class="field wide"><span>Nama POS</span><select id="fPos"></select></label>
+  <button class="btn ghost" id="resetBtn">✕ Reset</button>
+  <label class="check"><input type="checkbox" id="hideZero" checked> Sembunyikan POS tanpa UE</label>
+</nav>
+
+<main>
+  <section class="card profile" id="profile" hidden></section>
+
+  <section class="kpis" id="kpis" aria-label="Ringkasan angka"></section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2>Perlu perhatian</h2><p class="hint" id="alertsHint"></p></div>
+    </div>
+    <ul class="alerts" id="alerts"></ul>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Unit Entry per bulan</h2><p class="hint">Batang = UE, garis hitam = target. Bulan terpilih ditebalkan.</p></div>
+      </div>
+      <div class="chart" id="chUE"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Sales Ability per bulan</h2><p class="hint">Sales Ability = Revenue ÷ Unit Entry (Rp per unit).</p></div>
+        <div class="legend" id="saLegend"></div>
+      </div>
+      <div class="chart" id="chSA"></div>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="card-head">
+        <div><h2 id="dailyTitle">Unit Entry harian</h2><p class="hint">Garis putus-putus = rata-rata per hari.</p></div>
+      </div>
+      <div class="chart" id="chDaily"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Progres UE vs target</h2><p class="hint" id="paceHint">Akumulasi UE dibanding laju target harian.</p></div>
+        <div class="legend" id="paceLegend"></div>
+      </div>
+      <div class="chart" id="chPace"></div>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Peringkat POS: UE ⟷ Sales Ability</h2><p class="hint" id="rankHint"></p></div>
+        <div class="seg" id="sortSeg"></div>
+      </div>
+      <div class="chart scroll" id="rank"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div><h2>Peta kuadran UE vs Sales Ability</h2><p class="hint">Garis putus-putus = median. Ukuran titik = revenue. Klik titik untuk memilih POS.</p></div>
+        <div class="legend" id="kelasLegend"></div>
+      </div>
+      <div class="chart" id="quad"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2>Perkembangan POS per bulan</h2><p class="hint">Makin kuat warnanya = makin tinggi nilainya. Kotak bergaris = bulan terpilih. Klik baris untuk memilih POS.</p></div>
+      <div class="seg" id="heatSeg"></div>
+    </div>
+    <div class="chart scroll-x" id="heat"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2>Tabel detail POS</h2><p class="hint" id="tableHint"></p></div>
+      <div class="row-gap">
+        <input type="search" id="tSearch" placeholder="Cari POS / No AHASS…">
+        <button class="btn" id="exportBtn">⬇ Export CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap"><table id="posTable"></table></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2>Ringkasan per dealer</h2><p class="hint">Klik dealer untuk memfilter.</p></div>
+    </div>
+    <div class="table-wrap"><table id="dealerTable"></table></div>
+  </section>
+</main>
+
+<footer>
+  Unit Entry = kolom Total · Sales Ability = Revenue ÷ Unit Entry · ACV = Unit Entry ÷ Target Fix<br>
+  Data disinkronkan otomatis dari Google Spreadsheet setiap ±30 menit.
+</footer>
+
+<div class="tooltip" id="tip" role="tooltip"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="assets/js/sample-data.js"></script>
+<script src="assets/js/xlsx-reader.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>
