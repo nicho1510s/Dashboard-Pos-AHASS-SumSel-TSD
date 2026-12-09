@@ -1,15 +1,19 @@
 /* =====================================================================
    Monitoring POS AHASS — Unit Entry & Sales Ability
-   Data: data/UE_POS_AHASS.xlsx (disinkronkan otomatis dari Google
-   Spreadsheet oleh GitHub Actions, lihat .github/workflows/sync-data.yml)
+   Sumber data (dicoba berurutan):
+   1. LANGSUNG dari Google Spreadsheet (semua tab "UE POS <BULAN>" terdeteksi otomatis)
+   2. data/UE_POS_AHASS.xlsx hasil sinkron GitHub Actions (cadangan)
+   3. Data contoh
    ===================================================================== */
 (function () {
   const CFG = {
     dataUrl: "data/UE_POS_AHASS.xlsx",
     metaUrl: "data/meta.json",
     configUrl: "config.json",
-    defaultYear: 2026,
     checkEveryMin: 5,
+    tabPrefix: "UE POS ",
+    tabs: null,          // opsional dari config.json: daftar nama tab manual
+    liveUrl: null,       // opsional: alamat gviz lain (untuk uji)
   };
   let SHEET_ID = "17uQxNnFVIUxRWOZ4DISYrpUzoD3OQmTq";
 
@@ -61,7 +65,14 @@
     for (const t of toks) {
       for (let m = 0; m < 12; m++) {
         if (MONTHS[m].some((a) => t.startsWith(a))) {
-          const y = ym ? +ym[0] : CFG.defaultYear;
+          let y;
+          if (ym) y = +ym[0];
+          else {
+            // tanpa tahun: anggap tahun berjalan; bulan yang "di depan" bulan ini = tahun lalu
+            const now = new Date(Date.now() + 7 * 3600e3);
+            y = now.getUTCFullYear();
+            if (m + 1 > now.getUTCMonth() + 2) y -= 1;
+          }
           return { key: `${y}-${String(m + 1).padStart(2, "0")}`, label: MLABEL[m] + (ym ? " " + y : ""), full: MFULL[m] + " " + y, order: y * 12 + m, y, m: m + 1 };
         }
       }
@@ -77,7 +88,6 @@
     for (let r = 0; r < Math.min(grid.length, 20); r++) {
       if ((grid[r] || []).some((c) => norm(c).includes("nama pos"))) { hr = r; break; }
     }
-    if (hr < 0) return null;
     const hrows = [hr - 1, hr, hr + 1].filter((r) => r >= 0).map((r) => grid[r] || []);
     const find = (fn) => {
       for (const row of hrows) for (let c = 0; c < row.length; c++) if (typeof row[c] === "string" && fn(norm(row[c]))) return c;
@@ -94,7 +104,24 @@
       sip: find((s) => s.includes("sip")),
       rev: find((s) => s.includes("revenue")),
     };
-    if (col.name < 0 || col.total < 0) return null;
+    // Cadangan bila judul kolom tidak terbaca (mis. CSV Google menghapus teks di kolom angka)
+    if (col.name < 0) {
+      const cnt = {};
+      grid.slice(0, 120).forEach((row) => (row || []).forEach((v, c) => { if (typeof v === "string" && / \/ /.test(v)) cnt[c] = (cnt[c] || 0) + 1; }));
+      const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+      if (!best || best[1] < 2) return null;
+      col.name = +best[0];
+    }
+    if (col.kelas < 0) {
+      const cnt = {};
+      grid.slice(0, 120).forEach((row) => (row || []).forEach((v, c) => { if (typeof v === "string" && /^(high|middle|low)$/i.test(v.trim())) cnt[c] = (cnt[c] || 0) + 1; }));
+      const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+      if (best) col.kelas = +best[0];
+    }
+    if (col.total < 0) col.total = col.name + 32;
+    if (col.target < 0) col.target = col.name + 33;
+    if (col.sip < 0) col.sip = col.name + 35;
+    if (col.rev < 0) col.rev = col.name + 36;
     const dayCols = [];
     for (let c = col.name + 1; c < col.total; c++) {
       let d = null;
@@ -105,6 +132,7 @@
       }
       if (d) dayCols.push([d, c]);
     }
+    if (!dayCols.length && col.total - col.name === 32) for (let d = 1; d <= 31; d++) dayCols.push([d, col.name + d]);
     const out = [];
     for (let r = hr + 1; r < grid.length; r++) {
       const row = grid[r];
@@ -112,7 +140,7 @@
       const name = row[col.name];
       if (name == null || typeof name !== "string" || !name.trim()) continue;
       const n = norm(name);
-      if (n.includes("nama pos") || n.startsWith("total") || n.startsWith("grand")) continue;
+      if (n.includes("nama pos") || n.startsWith("total") || n.startsWith("grand") || !/[a-z]/.test(n)) continue;
       let kelas = col.kelas >= 0 ? String(row[col.kelas] ?? "").trim() : "";
       kelas = KELAS.find((k) => k.toLowerCase() === kelas.toLowerCase()) || kelas || "Lainnya";
       const days = new Array(31).fill(null);
@@ -149,6 +177,76 @@
     return { months, recs };
   }
 
+  /* ---------------- baca langsung dari Google Spreadsheet ---------------- */
+  function parseCSV(t) {
+    const rows = [];
+    let row = [], f = "", q = false;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ",") { row.push(f); f = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); rows.push(row); row = []; f = ""; }
+      else f += c;
+    }
+    if (f !== "" || row.length) { row.push(f); rows.push(row); }
+    return rows.map((r) => r.map((v) => { const x = v.trim(); return x === "" ? null : /^-?\d+$/.test(x) ? +x : x; }));
+  }
+  const liveBase = () => CFG.liveUrl || `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq`;
+  async function gvizText(sheet) {
+    const u = liveBase() + "?tqx=out:csv&headers=0" + (sheet ? "&sheet=" + encodeURIComponent(sheet) : "") + "&_=" + Date.now();
+    const r = await fetch(u, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const t = await r.text();
+    if (!t.trim() || /^\s*(<|\/\*|google\.visualization|\))/.test(t)) throw new Error("respon bukan CSV (spreadsheet tidak bisa dibaca langsung)");
+    return t;
+  }
+  const PROBE = ["JAN", "FEB", "MAR", "APR", "MEI", "MAY", "JUN", "JUL", "AGU", "AGS", "AGT", "AUG", "SEP", "OKT", "OCT", "NOV", "NOP", "DES", "DEC"];
+  let liveTabs = null;
+  // Cari semua tab bulan. Catatan: Google mengembalikan tab PERTAMA bila nama tab tidak ada,
+  // jadi tab yang isinya sama dengan tab pertama diperlakukan khusus.
+  async function discoverTabs() {
+    if (CFG.tabs && CFG.tabs.length) return CFG.tabs.map((n) => ({ sheet: n }));
+    const first = await gvizText(null);
+    const names = PROBE.map((a) => CFG.tabPrefix + a);
+    const res = await Promise.all(names.map((n) => gvizText(n).then((t) => [n, t]).catch(() => [n, null])));
+    const unique = [], same = [], seen = new Set([first]);
+    res.forEach(([n, t]) => {
+      if (t == null) return;
+      if (t === first) same.push(n);
+      else if (!seen.has(t)) { seen.add(t); unique.push({ sheet: n, text: t }); }
+    });
+    let firstName = null;
+    if (same.length === 1) firstName = same[0];
+    else if (same.length > 1) {
+      const ids = unique.map((u) => detectMonth(u.sheet)).filter(Boolean).sort((a, b) => a.order - b.order);
+      const pick = (m) => same.find((n) => (detectMonth(n) || {}).m === m);
+      if (ids.length) {
+        // 1) bulan yang "bolong" di tengah, 2) bulan setelah yang terakhir, 3) bulan sebelum yang pertama
+        const have = new Set(ids.map((x) => x.order));
+        const gaps = [];
+        for (let o = ids[0].order + 1; o < ids[ids.length - 1].order; o++) if (!have.has(o)) gaps.push((o % 12) + 1);
+        const order = [...gaps, (ids[ids.length - 1].m % 12) + 1, ((ids[0].m + 10) % 12) + 1];
+        for (const m of order) { firstName = pick(m); if (firstName) break; }
+      }
+      if (!firstName) { const now = new Date(Date.now() + 7 * 3600e3); firstName = pick(now.getUTCMonth() + 1) || same[0]; }
+    }
+    const tabs = [...unique];
+    if (firstName) tabs.push({ sheet: firstName, text: first });
+    if (!tabs.length) throw new Error("tab 'UE POS <BULAN>' tidak ditemukan");
+    return tabs;
+  }
+  async function loadLive(rediscover) {
+    if (!liveTabs || rediscover) liveTabs = await discoverTabs();
+    const texts = await Promise.all(liveTabs.map((t) => (t.text ? Promise.resolve(t.text) : gvizText(t.sheet))));
+    liveTabs.forEach((t) => delete t.text);
+    const data = buildData(liveTabs.map((t, i) => ({ name: t.sheet, grid: parseCSV(texts[i]) })));
+    if (!data.months.length) throw new Error("data POS tidak terbaca dari tab spreadsheet");
+    let h = 5381;
+    texts.join("\u0001").split("").forEach((ch) => { h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; });
+    return { data, sig: liveTabs.map((t) => t.sheet).join("|") + ":" + h };
+  }
+
   function sampleData() {
     const s = window.SAMPLE_SHEET;
     const m = { key: "sheet:contoh", label: "Contoh", full: "Data contoh", order: 0 };
@@ -160,7 +258,7 @@
 
   /* ---------------- state ---------------- */
   const st = {
-    data: { months: [], recs: [] }, updated: null, sample: false,
+    data: { months: [], recs: [] }, updated: null, sample: false, source: "", loadedAt: null, sig: "", why: [],
     month: "", kelas: "", dealer: "", pos: "", hideZero: true, q: "",
     sortBy: "ue", heat: "ue",
     posSort: { key: "ue", dir: -1 }, dealerSort: { key: "ue", dir: -1 },
@@ -783,9 +881,11 @@
 
   /* ---------------- data & sinkron ---------------- */
   function syncText() {
-    if (st.sample) return "Data contoh — sinkron otomatis belum berjalan";
+    if (st.sample) return "Data contoh — spreadsheet belum terbaca";
     let t = "Sumber: Google Spreadsheet";
-    if (st.updated) {
+    if (st.source === "live") {
+      t += " (langsung) · dimuat " + new Date(st.loadedAt).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }) + " WIB · cek otomatis tiap " + CFG.checkEveryMin + " menit";
+    } else if (st.updated) {
       const d = new Date(st.updated);
       const mins = Math.round((Date.now() - d) / 60000);
       const rel = mins < 1 ? "baru saja" : mins < 60 ? mins + " menit lalu" : mins < 1440 ? Math.round(mins / 60) + " jam lalu" : Math.round(mins / 1440) + " hari lalu";
@@ -805,7 +905,9 @@
     $("syncInfo").textContent = syncText();
     const b = $("banner");
     b.hidden = !st.sample;
-    b.innerHTML = st.sample ? `<b>Menampilkan data contoh.</b> Data dari spreadsheet belum tersinkron. Buka tab <b>Actions</b> di GitHub → <b>Sinkron data dari Google Spreadsheet</b> → <b>Run workflow</b>. Lihat README untuk langkah lengkap.` : "";
+    b.innerHTML = st.sample ? `<b>Menampilkan data contoh — spreadsheet belum terbaca.</b><br>
+      Baca langsung: ${esc(st.why[0] || "-")}<br>File sinkron GitHub: ${esc(st.why[1] || "-")}<br>
+      Pastikan spreadsheet dibagikan <b>Anyone with the link → Viewer</b>. Bila tetap gagal, jalankan sinkron GitHub (tab <b>Actions</b> → <b>Run workflow</b>, lihat README).` : "";
     renderAll();
   }
 
@@ -813,22 +915,32 @@
     try { const r = await fetch(CFG.metaUrl + "?t=" + Date.now(), { cache: "no-store" }); if (r.ok) return (await r.json()).updated || null; } catch (e) { /* belum ada */ }
     return null;
   }
-  async function loadData(keepFilters) {
+  async function loadXlsx() {
+    const res = await fetch(CFG.dataUrl + "?t=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status === 404 ? "file data/UE_POS_AHASS.xlsx belum ada" : "HTTP " + res.status);
+    const data = buildData(await window.readXlsx(await res.arrayBuffer()));
+    if (!data.months.length) throw new Error("sheet UE POS tidak ditemukan di file");
+    return data;
+  }
+  async function loadData(keepFilters, rediscover) {
+    st.why = [];
     try {
-      const res = await fetch(CFG.dataUrl + "?t=" + Date.now(), { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const data = buildData(await window.readXlsx(await res.arrayBuffer()));
-      if (!data.months.length) throw new Error("Sheet UE POS tidak ditemukan");
-      st.sample = false;
+      const { data, sig } = await loadLive(rediscover);
+      st.sample = false; st.source = "live"; st.loadedAt = Date.now(); st.sig = sig;
+      applyData(data, keepFilters);
+      return true;
+    } catch (e) { st.why[0] = e.message === "Failed to fetch" ? "diblokir/ tidak bisa diakses dari browser" : e.message; liveTabs = null; }
+    try {
+      const data = await loadXlsx();
+      st.sample = false; st.source = "xlsx"; st.loadedAt = Date.now();
       st.updated = await fetchMeta();
       applyData(data, keepFilters);
       return true;
-    } catch (e) {
-      console.warn("Memakai data contoh:", e.message);
-      st.sample = true;
-      applyData(sampleData(), keepFilters);
-      return false;
-    }
+    } catch (e) { st.why[1] = e.message; }
+    console.warn("Memakai data contoh:", st.why);
+    st.sample = true; st.source = "sample";
+    applyData(sampleData(), keepFilters);
+    return false;
   }
 
   async function init() {
@@ -836,14 +948,27 @@
     try {
       const c = await (await fetch(CFG.configUrl + "?t=" + Date.now(), { cache: "no-store" })).json();
       if (c.sheetId) SHEET_ID = c.sheetId;
+      if (c.tabPrefix) CFG.tabPrefix = c.tabPrefix;
+      if (Array.isArray(c.tabs) && c.tabs.length) CFG.tabs = c.tabs;
+      if (c.liveUrl) CFG.liveUrl = c.liveUrl;
       if (c.title) { $("appTitle").textContent = c.title; document.title = c.title + " — Unit Entry & Sales Ability"; }
     } catch (e) { /* pakai default */ }
     $("sheetBtn").href = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/edit`;
-    await loadData(false);
+    await loadData(false, true);
     // cek data baru secara berkala
     setInterval(async () => {
+      if (st.source === "live") {
+        try {
+          const { data, sig } = await loadLive(false);
+          st.loadedAt = Date.now();
+          if (sig !== st.sig) { st.sig = sig; applyData(data, true); toast("Data terbaru dari spreadsheet sudah dimuat"); }
+        } catch (e) { /* coba lagi nanti */ }
+        $("syncInfo").textContent = syncText();
+        return;
+      }
       const u = await fetchMeta();
-      if (u && u !== st.updated) { await loadData(true); toast("Data terbaru dari spreadsheet sudah dimuat"); }
+      if (st.source === "xlsx" && u && u !== st.updated) { await loadData(true); toast("Data terbaru dari spreadsheet sudah dimuat"); }
+      else if (st.source === "sample") { if (await loadData(true, true)) toast("Data spreadsheet berhasil dimuat"); }
       else $("syncInfo").textContent = syncText();
     }, CFG.checkEveryMin * 60000);
   }
@@ -857,7 +982,7 @@
   $("hideZero").onchange = (e) => { st.hideZero = e.target.checked; renderAll(); };
   let qT;
   $("tSearch").oninput = (e) => { clearTimeout(qT); qT = setTimeout(() => { st.q = e.target.value; renderTable(); }, 150); };
-  $("refreshBtn").onclick = async () => { const ok = await loadData(true); toast(ok ? "Data dimuat ulang" : "Gagal memuat data spreadsheet, menampilkan data contoh"); };
+  $("refreshBtn").onclick = async () => { const ok = await loadData(true, true); toast(ok ? "Data dimuat ulang" : "Gagal memuat data spreadsheet, menampilkan data contoh"); };
   $("printBtn").onclick = () => print();
   $("themeBtn").onclick = () => {
     const root = document.documentElement;

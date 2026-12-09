@@ -1,38 +1,36 @@
 # Monitoring POS AHASS
 
 Website monitoring **Unit Entry (UE)** dan **Sales Ability (SA)** setiap POS AHASS per bulan.
-Data diambil otomatis dari Google Spreadsheet, jadi **cukup update spreadsheet**. Website ikut berubah sendiri.
+Data dibaca **langsung dari Google Spreadsheet**, jadi cukup ubah / tambah data di spreadsheet. Website ikut berubah sendiri.
 
 ## Cara kerja
-```
-Google Spreadsheet ──(tiap ±30 menit, GitHub Actions)──► data/UE_POS_AHASS.xlsx ──► website (index.html)
-```
-Workflow `.github/workflows/sync-data.yml` mengunduh spreadsheet, dan hanya menyimpan ke repo kalau isinya berubah.
-Website juga memeriksa data baru setiap 5 menit selama halaman terbuka.
+- Setiap kali website dibuka, semua tab bernama `UE POS <BULAN>` (mis. `UE POS JUN` … `UE POS NOV`) dibaca otomatis.
+- Halaman yang sedang terbuka mengecek perubahan setiap 5 menit. Tombol **↻ Muat ulang** untuk ambil saat itu juga.
+- Bulan baru: tambahkan tab baru di spreadsheet, mis. `UE POS DES` (format kolom sama). Tidak perlu ubah kode.
+- Cadangan: kalau spreadsheet tidak bisa dibaca langsung dari browser, website memakai file
+  `data/UE_POS_AHASS.xlsx` yang diisi otomatis oleh GitHub Actions (`.github/workflows/sync-data.yml`).
 
-## Pemasangan (sekali saja)
-1. **Kosongkan repo** (atau buat repo baru), lalu upload **semua isi** zip ke root repo:
-   `index.html`, `config.json`, `.nojekyll`, `README.md`, folder `assets`, `data`, dan `.github`.
-   - `index.html` harus langsung di halaman depan repo, **bukan di dalam folder lain**.
-   - Folder `.github` tersembunyi di Mac (tekan `Cmd + Shift + .` di Finder supaya terlihat).
-     Kalau tetap tidak bisa diupload: di GitHub klik **Add file → Create new file**, ketik nama
-     `.github/workflows/sync-data.yml`, lalu tempel isi file tersebut.
-2. **Settings → Pages** → Source: *Deploy from a branch* → Branch: `main`, folder `/ (root)` → Save.
-3. **Settings → Actions → General → Workflow permissions** → *Read and write permissions* → Save.
-4. **Tab Actions** → *Sinkron data dari Google Spreadsheet* → **Run workflow**. Tunggu sampai ✅.
-5. Buka `https://<username>.github.io/<nama-repo>/` (tunggu 1–5 menit setelah langkah 4).
+## Pemasangan
+1. Ekstrak zip. Di GitHub: **Add file → Upload files**, lalu seret **semua isi** folder hasil ekstrak
+   (bukan foldernya) → **Commit changes**. `index.html` lama akan tertimpa.
+2. (Opsional, merapikan) hapus file lama yang tidak dipakai lagi: `script.js`, `style.css`, `sales-ability.html`,
+   `SALES-ABILITY-README.md`, folder `assets/sales-ability`, `data/README.md`.
+3. Pastikan **Settings → Pages** → *Deploy from a branch* → `main` / `(root)`.
+4. Spreadsheet dibagikan: **Share → General access → Anyone with the link → Viewer**.
+5. Buka `https://nicho1510s.github.io/TES-POS-AHASS/` (tunggu 1–3 menit setelah upload, lalu refresh).
 
-Spreadsheet harus dibagikan: **Share → General access → Anyone with the link → Viewer**.
+### Cadangan sinkron GitHub (hanya jika diperlukan)
+Kalau di website muncul banner "data contoh" dengan alasan *Baca langsung: …*, aktifkan cadangan:
+1. Upload juga folder `.github` (di Mac tersembunyi: `Cmd + Shift + .` di Finder), atau buat lewat
+   **Add file → Create new file** dengan nama `.github/workflows/sync-data.yml` dan tempel isinya.
+2. **Settings → Actions → General → Workflow permissions → Read and write permissions**.
+3. Tab **Actions** → *Sinkron data dari Google Spreadsheet* → **Run workflow** (lalu otomatis tiap ±30 menit).
 
-## Update data sehari-hari
-- Edit/ tambah angka di spreadsheet (tombol **✎ Update Data** di website langsung membukanya).
-- Bulan baru: tambahkan tab baru dengan format yang sama, nama tab mengandung nama bulan,
-  mis. `UE POS DES` (atau `UE POS JAN 2027` untuk tahun berikutnya).
-- Butuh segera? Tab Actions → Run workflow.
-
-## Format spreadsheet yang dibaca
-Judul kolom dicari otomatis (urutan kolom boleh berubah, asal judulnya sama):
-`RANK, No AHASS, GROUP (dealer), Jenis Kelas (High/Middle/Low), Nama Pos Service, kolom tanggal 1–31, Total, Target Fix, PENGUMPULAN SIP, Revenue`.
+## Format spreadsheet
+Kolom dicari dari judulnya: `RANK, No AHASS, GROUP (dealer), Jenis Kelas (High/Middle/Low), Nama Pos Service,
+kolom tanggal 1–31, Total, Target Fix, ACV, PENGUMPULAN SIP, Revenue`.
+Nama tab harus diawali `UE POS ` lalu singkatan bulan (JAN, FEB, MAR, APR, MEI, JUN, JUL, AUG/AGU, SEP, OKT, NOV, DES).
+Nama tab lain? Isi daftar `tabs` di `config.json`, mis. `"tabs": ["UE POS JUNI", "UE POS JULI"]`.
 
 ## Rumus
 - **Unit Entry** = kolom Total
@@ -40,15 +38,11 @@ Judul kolom dicari otomatis (urutan kolom boleh berubah, asal judulnya sama):
 - **ACV** = Unit Entry ÷ Target Fix
 - Total kelas/dealer: SA = total revenue ÷ total UE (tertimbang)
 - **Proyeksi akhir bulan** (bulan berjalan) = UE s/d hari terakhir ÷ jumlah hari data × jumlah hari dalam bulan
-
-## Ganti spreadsheet
-Ubah `sheetId` di `config.json` (bagian di antara `/d/` dan `/edit` pada link spreadsheet).
+- Bulan berjalan dibandingkan dengan periode yang sama bulan lalu (mis. tgl 1–8 vs tgl 1–8)
 
 ## Masalah umum
 | Gejala | Solusi |
 |---|---|
-| Website 404 | `index.html` belum di root repo, atau Pages belum aktif (langkah 2). |
-| Banner "data contoh" | Workflow belum pernah sukses — jalankan langkah 4 dan cek pesan error di tab Actions. |
-| Workflow ❌ "tidak bisa diunduh" | Akses spreadsheet belum "Anyone with the link". |
-| Workflow ❌ saat push | Langkah 3 belum diatur. |
-| Sinkron otomatis berhenti | GitHub mematikan jadwal jika repo tidak ada aktivitas 60 hari — buka tab Actions dan aktifkan lagi. |
+| Website 404 | `index.html` belum di halaman depan repo, atau Pages belum aktif. |
+| Banner "data contoh" | Lihat alasan di banner. Biasanya akses spreadsheet belum "Anyone with the link". Bila tetap, aktifkan cadangan sinkron GitHub. |
+| Satu bulan tidak muncul | Cek nama tab (`UE POS ` + singkatan bulan) atau isi `tabs` di `config.json`. |
