@@ -903,6 +903,9 @@
     st.month = data.months.some((m) => m.key === h.month) ? h.month : latest;
     st.kelas = h.kelas; st.dealer = h.dealer; st.pos = h.pos;
     $("syncInfo").textContent = syncText();
+    $("liveDot").className = "live-dot " + (st.sample ? "warn" : "ok");
+    document.body.classList.remove("loading");
+    $("loader").hidden = true;
     const b = $("banner");
     b.hidden = !st.sample;
     b.innerHTML = st.sample ? `<b>Menampilkan data contoh — spreadsheet belum terbaca.</b><br>
