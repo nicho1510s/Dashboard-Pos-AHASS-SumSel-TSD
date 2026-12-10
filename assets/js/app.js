@@ -907,6 +907,7 @@
     document.body.classList.remove("loading");
     $("loader").hidden = true;
     const b = $("banner");
+    if (!checkCss()) { renderAll(); return; }
     b.hidden = !st.sample;
     b.innerHTML = st.sample ? `<b>Menampilkan data contoh — spreadsheet belum terbaca.</b><br>
       Baca langsung: ${esc(st.why[0] || "-")}<br>File sinkron GitHub: ${esc(st.why[1] || "-")}<br>
@@ -946,7 +947,19 @@
     return false;
   }
 
+  function checkCss() {
+    // Bila style.css belum ikut ter-update, tampilan akan berantakan — beri tahu pengguna.
+    if (!getComputedStyle(document.body).getPropertyValue("--gutter").trim()) {
+      const b = $("banner");
+      b.hidden = false;
+      b.innerHTML = "<b>File tampilan (assets/css/style.css) masih versi lama.</b> Upload ulang semua isi zip ke repo, lalu tekan <b>Ctrl + Shift + R</b> (Mac: <b>Cmd + Shift + R</b>).";
+      return false;
+    }
+    return true;
+  }
+
   async function init() {
+    checkCss();
     try { const t = localStorage.getItem("pos-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* abaikan */ }
     try {
       const c = await (await fetch(CFG.configUrl + "?t=" + Date.now(), { cache: "no-store" })).json();
